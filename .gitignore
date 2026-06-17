@@ -1,0 +1,27 @@
+# Sensitive configuration
+config.php
+
+# Environment files
+.env
+.env.*
+
+# XAMPP / Apache logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+
+# Composer dependencies
+vendor/
+
+# Composer lock file (optional)
+composer.lock
+
+# Temporary files
+*.tmp
+*.bak
