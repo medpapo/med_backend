@@ -1,4 +1,6 @@
 <?php
+
+
 // /home/minah/Pictures/projects/med/med_backend/api/google_login.php
 require_once '../config.php';
 
@@ -9,6 +11,15 @@ if (empty($data['email']) || empty($data['google_id']) || empty($data['full_name
     echo json_encode(["status" => "error", "message" => "Incomplete Google Authentication payload parameters."]);
     exit();
 }
+
+
+// Log a simple string text message
+error_log("Incoming user registration attempt: " . $_SERVER['REQUEST_METHOD']);
+
+// Log complex data arrays or objects (like JSON payloads)
+$input_data = json_decode(file_get_contents("php://input"), true);
+error_log("Decoded JSON Data Payload: " . print_r($input_data, true));
+
 
 $email    = strtolower(trim($data['email']));
 $fullName = strip_tags(trim($data['full_name']));

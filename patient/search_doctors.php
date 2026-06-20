@@ -1,24 +1,43 @@
 <?php
-// /opt/lampp/htdocs/med/med_backend/patient/search_doctors.php
+header("Access-Control-Allow-Origin: *");
+header("Content-Type: application/json; charset=UTF-8");
+header("Access-Control-Allow-Methods: GET");
+
 require_once '../config.php';
 
-$specialization = isset($_GET['specialization']) ? trim($_GET['specialization']) : '';
-$searchQuery = isset($_GET['search']) ? trim($_GET['search']) : '';
+$category = isset($_GET['category']) ? trim($_GET['category']) : '';
+$search = isset($_GET['search']) ? trim($_GET['search']) : '';
 
 try {
-    $query = "SELECT d.id as doctor_id, u.full_name, d.specialization, d.consultation_fee, d.average_rating, d.years_of_experience, d.working_hours 
-              FROM doctors d 
-              JOIN users u ON d.user_id = u.id 
-              WHERE d.verification_status = 'Approved'";
-    
-    $params = [];
-    if (!empty($specialization)) {
-        $query .= " AND d.specialization = ?";
-        $params[] = $specialization;
+    // Advanced mapping for flexible keywords used by patients
+    $keywordMap = [
+        'malaria' => 'General Physician',
+        'blood' => 'Cardiologist',
+        'children' => 'Pediatrician',
+        'skin' => 'Dermatologist',
+        'maternal' => 'Gynecologist'
+    ];
+
+    $searchLower = strtolower($search);
+    if (array_key_exists($searchLower, $keywordMap)) {
+        $category = $keywordMap[$searchLower];
     }
-    if (!empty($searchQuery)) {
-        $query .= " AND u.full_name LIKE ?";
-        $params[] = '%' . $searchQuery . '%';
+
+    $query = "SELECT u.id, u.name, d.specialty, d.experience_years, d.consultation_fee, d.image_url 
+              FROM users u 
+              JOIN doctor_details d ON u.id = d.user_id 
+              WHERE d.is_verified = 1";
+
+    $params = [];
+
+    if (!empty($category)) {
+        $query .= " AND (d.specialty LIKE ? OR ? LIKE CONCAT('%', d.specialty, '%'))";
+        $params[] = "%$category%";
+        $params[] = "%$category%";
+    } elseif (!empty($search)) {
+        $query .= " AND (u.name LIKE ? OR d.specialty LIKE ?)";
+        $params[] = "%$search%";
+        $params[] = "%$search%";
     }
 
     $stmt = $pdo->prepare($query);
@@ -26,8 +45,7 @@ try {
     $doctors = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     echo json_encode(["status" => "success", "data" => $doctors]);
-} catch (\PDOException $e) {
-    http_response_code(500);
+} catch (PDOException $e) {
     echo json_encode(["status" => "error", "message" => $e->getMessage()]);
 }
 ?>
