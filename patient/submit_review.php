@@ -23,7 +23,7 @@ try {
     $avgRating = $stmt->fetchColumn() ?: 5.00;
 
     // Update Doctors Profile
-    $stmt = $pdo->prepare("UPDATE doctors SET average_rating = ? WHERE id = ?");
+    $stmt = $pdo->prepare("UPDATE doctor_details SET average_rating = ? WHERE id = ?");
     $stmt->execute([$avgRating, $data['doctor_id']]);
 
     $pdo->commit();

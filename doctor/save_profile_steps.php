@@ -1,69 +1,60 @@
 <?php
-header("Access-Control-Allow-Origin: *");
-header("Content-Type: application/json; charset=UTF-8");
-header("Access-Control-Allow-Methods: POST");
-header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
-
 require_once '../config.php';
 
-// Handle preflight OPTIONS requests cleanly
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    exit(0);
-}
-
 $data = json_decode(file_get_contents("php://input"), true);
-$userId = isset($data['user_id']) ? intval($data['user_id']) : 0;
 
-if ($userId === 0) {
-    echo json_encode(["status" => "error", "message" => "Missing or invalid user_id initialization payload."]);
-    exit;
+$user_id = isset($data['user_id']) ? intval($data['user_id']) : 0;
+$full_name = isset($data['full_name']) ? $data['full_name'] : '';
+$specialty = isset($data['specialty']) ? $data['specialty'] : 'General Practitioner';
+$license_number = isset($data['license_number']) ? $data['license_number'] : '';
+$experience_years = isset($data['experience_years']) ? intval($data['experience_years']) : 0;
+$hospital_affiliation = isset($data['hospital_affiliation']) ? $data['hospital_affiliation'] : '';
+$gender = isset($data['gender']) ? $data['gender'] : 'Male';
+$biography = isset($data['biography']) ? $data['biography'] : '';
+$categories_treated = isset($data['categories_treated']) ? $data['categories_treated'] : '';
+$session_duration = isset($data['session_duration']) ? intval($data['session_duration']) : 30;
+$consultation_fee = isset($data['consultation_fee']) ? floatval($data['consultation_fee']) : 20000.00;
+
+if ($user_id <= 0) {
+    echo json_encode(["status" => "error", "message" => "Invalid user payload context"]);
+    exit();
 }
 
 try {
-    $conn->beginTransaction();
+    // 1. Update users table - mark profile as completed
+    $stmt = $pdo->prepare("UPDATE users SET full_name = ?, profile_completed = 1 WHERE id = ?");
+    $stmt->execute([$full_name, $user_id]);
 
-    // Extract exact request parameters
-    $specialty = !empty($data['specialty']) ? trim($data['specialty']) : 'General Practitioner';
-    $licenseNumber = !empty($data['license_number']) ? trim($data['license_number']) : 'LIC-UNKNOWN';
-    $experienceYears = isset($data['experience_years']) ? intval($data['experience_years']) : 0;
-    $hospitalAffiliation = !empty($data['hospital_affiliation']) ? trim($data['hospital_affiliation']) : 'General Hospital';
-
-    // Verify existing record in doctor_details
-    $checkStmt = $conn->prepare("SELECT id FROM doctor_details WHERE user_id = ?");
-    $checkStmt->execute([$userId]);
-    $exists = $checkStmt->fetch();
-
-    if ($exists) {
-        // Update keeping verification pending (0) for admin review
-        $sql = "UPDATE doctor_details SET 
-                    specialty = ?, 
-                    license_number = ?, 
-                    experience_years = ?, 
-                    hospital_affiliation = ?, 
-                    is_verified = 0 
-                WHERE user_id = ?";
-        $stmt = $conn->prepare($sql);
-        $stmt->execute([$specialty, $licenseNumber, $experienceYears, $hospitalAffiliation, $userId]);
+    // 2. Insert or Update doctor_details with ALL fields
+    //    On update, preserve the existing is_verified status
+    $stmt = $pdo->prepare("
+        INSERT INTO doctor_details (
+            user_id, specialty, license_number, experience_years, hospital_affiliation,
+            gender, consultation_fee, biography_summary, categories_treated, session_duration, is_verified
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        ON DUPLICATE KEY UPDATE 
+            specialty = VALUES(specialty), 
+            license_number = VALUES(license_number), 
+            experience_years = VALUES(experience_years), 
+            hospital_affiliation = VALUES(hospital_affiliation),
+            gender = VALUES(gender),
+            consultation_fee = VALUES(consultation_fee),
+            biography_summary = VALUES(biography_summary),
+            categories_treated = VALUES(categories_treated),
+            session_duration = VALUES(session_duration),
+            is_verified = VALUES(is_verified)
+    ");
+    
+    if ($stmt->execute([
+        $user_id, $specialty, $license_number, $experience_years, $hospital_affiliation,
+        $gender, $consultation_fee, $biography, $categories_treated, $session_duration
+    ])) {
+        echo json_encode(["status" => "success", "message" => "Profile onboarding successfully synchronized"]);
     } else {
-        // Insert a brand new record matching strict data variables
-        $sql = "INSERT INTO doctor_details 
-                    (user_id, specialty, license_number, experience_years, hospital_affiliation, is_verified) 
-                VALUES (?, ?, ?, ?, ?, 0)";
-        $stmt = $conn->prepare($sql);
-        $stmt->execute([$userId, $specialty, $licenseNumber, $experienceYears, $hospitalAffiliation]);
+        echo json_encode(["status" => "error", "message" => "Failed to write data safely to the database."]);
     }
-
-    // Mark profile tracking stage as complete (1) on master user row structure
-    $userUpdate = $conn->prepare("UPDATE users SET profile_completed = 1 WHERE id = ?");
-    $userUpdate->execute([$userId]);
-
-    $conn->commit();
-    echo json_encode(["status" => "success", "message" => "Profile recorded successfully. Status set to Pending Review."]);
-
-} catch (Exception $e) {
-    if ($conn->inTransaction()) {
-        $conn->rollBack();
-    }
-    echo json_encode(["status" => "error", "message" => "Database Transaction Error: " . $e->getMessage()]);
+} catch (\PDOException $e) {
+    echo json_encode(["status" => "error", "message" => "Database mapping failure: " . $e->getMessage()]);
 }
 ?>

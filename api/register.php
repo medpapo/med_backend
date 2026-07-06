@@ -1,5 +1,5 @@
 <?php
-// /opt/lampp/htdocs/med/med_backend/api/register.php
+// /C:/xampp/htdocs/med/med_backend/api/register.php
 ini_set('display_errors', 1);
 ini_set('display_startup_errors', 1);
 error_reporting(E_ALL);
@@ -31,11 +31,10 @@ if (empty($data['username']) || empty($data['password']) || empty($data['role'])
 $username = trim($data['username']);
 $email = isset($data['email']) ? strtolower(trim($data['email'])) : "no-email-" . uniqid() . "@afyadirect.com";
 $password = $data['password'];
-$role = trim($data['role']); // 'Patient' | 'Doctor' | 'Admin'
-$phone = isset($data['phone']) ? trim($data['phone']) : "0" . rand(100000000, 999999999); // Safe placeholder for unique key
+$role = trim($data['role']);
+$phone = isset($data['phone']) ? trim($data['phone']) : "0" . rand(100000000, 999999999);
 
 try {
-    // 1. MATCHED SCHEMA: Check 'email' or 'full_name' field columns
     $check = $pdo->prepare("SELECT id FROM users WHERE full_name = ? OR email = ?");
     $check->execute([$username, $email]);
     if ($check->fetch()) {
@@ -44,25 +43,21 @@ try {
         exit();
     }
 
-    // 2. Hash credentials safely
     $passwordHash = password_hash($password, PASSWORD_BCRYPT);
 
     $pdo->beginTransaction();
 
-    // 3. MATCHED SCHEMA: Insert into 'full_name', 'email', 'phone', 'password_hash', 'role'
-    $stmt = $pdo->prepare("INSERT INTO users (full_name, email, phone, password_hash, role) VALUES (?, ?, ?, ?, ?)");
+    // Insert into users table only
+    $stmt = $pdo->prepare("INSERT INTO users (full_name, email, phone, password_hash, role, profile_completed) VALUES (?, ?, ?, ?, ?, 0)");
     $stmt->execute([$username, $email, $phone, $passwordHash, $role]);
     $userId = $pdo->lastInsertId();
 
-    // 4. Create secondary profile contexts safely based on role
+    // Only create patient profile for patients
     if ($role === 'Patient') {
         $patStmt = $pdo->prepare("INSERT INTO patients (user_id, gender, date_of_birth, emergency_contact_name, emergency_contact_phone) VALUES (?, 'Other', CURDATE(), 'Emergency Contact', '0000000000')");
         $patStmt->execute([$userId]);
-    } else if ($role === 'Doctor') {
-        // Matches the doctor_details structural table fallback
-        $docStmt = $pdo->prepare("INSERT INTO doctor_details (user_id, specialty, license_number, experience_years, hospital_affiliation, is_verified) VALUES (?, 'General Physician', ?, 0, 'Pending Hospital Assignment', 0)");
-        $docStmt->execute([$userId, "LIC-" . uniqid()]);
     }
+    // Doctors: NOTHING else is inserted. doctor_details will be populated after onboarding wizard.
 
     $pdo->commit();
     echo json_encode(["status" => "success", "message" => "Account successfully created.", "user_id" => $userId]);

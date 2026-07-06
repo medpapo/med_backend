@@ -2,37 +2,53 @@
 header("Access-Control-Allow-Origin: *");
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
 
 require_once '../config.php';
 
-$userId = isset($_GET['user_id']) ? intval($_GET['user_id']) : 0;
+$user_id = isset($_GET['user_id']) ? intval($_GET['user_id']) : 0;
 
-if ($userId === 0) {
-    echo json_encode(["status" => "error", "message" => "Missing target user_id parameter."]);
-    exit;
+if ($user_id <= 0) {
+    echo json_encode(["status" => "error", "message" => "Invalid user reference tracking context ID."]);
+    exit();
 }
 
 try {
-    // Join standard authentication records with custom table fields
-    $stmt = $conn->prepare("SELECT u.profile_completed, u.full_name, dd.is_verified 
-                            FROM users u 
-                            LEFT JOIN doctor_details dd ON u.id = dd.user_id 
-                            WHERE u.id = ?");
-    $stmt->execute([$userId]);
-    $result = $stmt->fetch(PDO::FETCH_ASSOC);
+    // FIRST: Get user info and check profile_completed flag
+    $userStmt = $pdo->prepare("SELECT id, full_name, profile_completed FROM users WHERE id = ? AND role = 'Doctor'");
+    $userStmt->execute([$user_id]);
+    $user = $userStmt->fetch(PDO::FETCH_ASSOC);
 
-    if ($result) {
+    if (!$user) {
         echo json_encode([
-            "status" => "success",
-            "profile_completed" => intval($result['profile_completed']),
-            // Force integer type checks to map seamlessly with tinyint definitions (0, 1, 2)
-            "is_verified" => isset($result['is_verified']) ? intval($result['is_verified']) : 0,
-            "full_name" => $result['full_name'] ?? 'Practitioner'
+            "status" => "not_found",
+            "profile_completed" => 0,
+            "is_verified" => 0,
+            "full_name" => "",
+            "message" => "Doctor user not found"
         ]);
-    } else {
-        echo json_encode(["status" => "error", "message" => "Account profile instance not found."]);
+        exit();
     }
-} catch (Exception $e) {
-    echo json_encode(["status" => "error", "message" => "Server Error: " . $e->getMessage()]);
+
+    // SECOND: Check doctor_details for verification status
+    $detailStmt = $pdo->prepare("SELECT is_verified FROM doctor_details WHERE user_id = ? LIMIT 1");
+    $detailStmt->execute([$user_id]);
+    $details = $detailStmt->fetch(PDO::FETCH_ASSOC);
+
+    $isVerified = $details ? intval($details['is_verified']) : 0;
+
+    // Use the ACTUAL profile_completed value from users table
+    echo json_encode([
+        "status" => "success",
+        "profile_completed" => intval($user['profile_completed']),
+        "is_verified" => $isVerified,
+        "full_name" => $user['full_name']
+    ]);
+
+} catch (\PDOException $e) {
+    echo json_encode([
+        "status" => "error",
+        "message" => "Database connection status failure: " . $e->getMessage()
+    ]);
 }
 ?>
